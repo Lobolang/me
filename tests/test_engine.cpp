@@ -1,6 +1,7 @@
 #include "../src/core/ime_engine.h"
 #include "../src/core/ime_mach_backend.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -79,6 +80,101 @@ void TestSubtractExcludedRanges() {
 
     ++gPassed;
     std::cout << "[PASS] TestSubtractExcludedRanges\n";
+}
+
+class MockMemoryBackend final : public ime::IMemoryBackend {
+public:
+    explicit MockMemoryBackend(size_t size) : mem_(size, 0) {}
+
+    uintptr_t BaseAddr() const { return 0x10000000ULL; }
+
+    template <typename T>
+    void WriteDirect(size_t offset, T value) {
+        std::memcpy(mem_.data() + offset, &value, sizeof(T));
+    }
+
+    template <typename T>
+    T ReadDirect(size_t offset) const {
+        T value{};
+        std::memcpy(&value, mem_.data() + offset, sizeof(T));
+        return value;
+    }
+
+    std::vector<ime::MemoryRegion> EnumerateWritableRegions(bool /*heapOnly*/, size_t /*maxRegionBytes*/) override {
+        std::vector<ime::MemoryRegion> out;
+        ime::MachMemoryBackend::SubtractExcludedRanges(BaseAddr(), BaseAddr() + mem_.size(), 0, excluded_, out);
+        return out;
+    }
+
+    bool ReadMemory(uintptr_t address, void* dst, size_t len, size_t* outRead) override {
+        if (outRead) *outRead = 0;
+        if (address < BaseAddr()) return false;
+        size_t off = static_cast<size_t>(address - BaseAddr());
+        if (off >= mem_.size() || len > mem_.size() - off) return false;
+        std::memcpy(dst, mem_.data() + off, len);
+        if (outRead) *outRead = len;
+        return true;
+    }
+
+    bool WriteMemory(uintptr_t address, const void* src, size_t len) override {
+        if (address < BaseAddr()) return false;
+        size_t off = static_cast<size_t>(address - BaseAddr());
+        if (off >= mem_.size() || len > mem_.size() - off) return false;
+        for (const auto& ex : excluded_) {
+            if (address < ex.end && address + len > ex.start) return false;
+        }
+        std::memcpy(mem_.data() + off, src, len);
+        return true;
+    }
+
+    void AddExcludedRange(uintptr_t start, size_t size) override {
+        excluded_.push_back({start, start + size});
+    }
+    void RemoveExcludedRange(uintptr_t start, size_t size) override {
+        uintptr_t end = start + size;
+        excluded_.erase(std::remove_if(excluded_.begin(), excluded_.end(),
+                                       [&](const ime::ExcludedRange& r) { return r.start == start && r.end == end; }),
+                        excluded_.end());
+    }
+    std::vector<ime::ExcludedRange> GetExcludedRanges() const override { return excluded_; }
+    void* AllocateExcluded(size_t size) override { return std::malloc(size); }
+    void FreeExcluded(void* ptr, size_t /*size*/) override { std::free(ptr); }
+    ime::ProcessInfo GetProcessInfo() const override { return ime::ProcessInfo{42, BaseAddr(), 0, "MockApp", excluded_.size()}; }
+
+private:
+    std::vector<uint8_t> mem_;
+    std::vector<ime::ExcludedRange> excluded_;
+};
+
+void TestMockEngineEndToEnd() {
+    auto backend = std::make_shared<MockMemoryBackend>(64 * 1024);
+    ime::MemoryEngine engine(backend);
+    engine.SetFreezeIntervalMs(15);
+
+    backend->WriteDirect<int32_t>(0x100, 1000);
+    backend->WriteDirect<int32_t>(0x200, 1000);
+    backend->WriteDirect<float>(0x300, 100.25f);
+
+    ime::ScanOptions opts;
+    auto s1 = engine.NewScan(ime::ScanValue::FromInt32(1000), opts);
+    EXPECT_EQ(s1.matchCount, static_cast<size_t>(2), "mock initial scan finds 2 matches");
+
+    backend->WriteDirect<int32_t>(0x200, 1050);
+    auto s2 = engine.RefineScan(ime::ScanValue::FromInt32(1050));
+    EXPECT_EQ(s2.matchCount, static_cast<size_t>(1), "mock refine narrows to 1 match");
+
+    uintptr_t targetAddr = backend->BaseAddr() + 0x200;
+    EXPECT_TRUE(engine.ModifyAddress(targetAddr, ime::ScanValue::FromInt32(88888)), "mock modify");
+    EXPECT_EQ(backend->ReadDirect<int32_t>(0x200), 88888, "mock value modified");
+
+    uint64_t fid = engine.AddOrUpdateFreeze(targetAddr, ime::ScanValue::FromInt32(77777));
+    backend->WriteDirect<int32_t>(0x200, 1);
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    EXPECT_EQ(backend->ReadDirect<int32_t>(0x200), 77777, "mock freeze restores value");
+    engine.RemoveFreeze(fid);
+
+    ++gPassed;
+    std::cout << "[PASS] TestMockEngineEndToEnd\n";
 }
 
 #if defined(__APPLE__)
@@ -244,6 +340,7 @@ void TestDarwinFreezeLockEngine() {
 int main() {
     TestParseScanValue();
     TestSubtractExcludedRanges();
+    TestMockEngineEndToEnd();
 #if defined(__APPLE__)
     TestDarwinLiveScanRefineModify();
     TestDarwinSelfExclusionAndSafety();

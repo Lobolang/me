@@ -6,6 +6,21 @@ on:
   workflow_dispatch:
 
 jobs:
+  core-unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build and run cross-platform C++17 core unit tests
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread \
+            src/core/ime_mach_backend.cpp \
+            src/core/ime_engine.cpp \
+            tests/test_engine.cpp \
+            -o test_engine
+          ./test_engine
+
   build-and-verify:
     runs-on: macos-latest
     steps:
