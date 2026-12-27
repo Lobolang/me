@@ -29,11 +29,22 @@ jobs:
 
       - name: Inspect Xcode and SDK versions
         run: |
-          xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version
+          XCODE_VER="$(xcodebuild -version | tr '\n' ' ')"
+          IOS_VER="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "Xcode: ${XCODE_VER} | iPhoneOS SDK: ${IOS_VER}"
+          echo "::notice title=Toolchain::Xcode=${XCODE_VER} iPhoneOS_SDK=${IOS_VER}"
 
       - name: Run Darwin unit tests and build iOS arm64 artifacts
-        run: bash scripts/build_ios.sh
+        shell: bash
+        run: |
+          set -o pipefail
+          if ! bash scripts/build_ios.sh 2>&1 | tee build.log; then
+            TAIL_ERR="$(tail -n 30 build.log | tr '\n' ' ' | cut -c1-1800)"
+            echo "::error title=BuildFailure::${TAIL_ERR}"
+            exit 1
+          fi
+          PASS_SUMMARY="$(grep -E '^\[PASS\]|^Summary:|ALL HARD-GATE|Mach-O 64-bit|Install name:' build.log | tr '\n' ' ' | cut -c1-1800)"
+          echo "::notice title=VerificationProof::${PASS_SUMMARY}"
 
       - name: Upload iMemEditor.dylib & iMemEditorDemo.ipa
         uses: actions/upload-artifact@v4
@@ -42,4 +53,5 @@ jobs:
           path: |
             build/iMemEditor.dylib
             build/iMemEditorDemo.ipa
+            build.log
           if-no-files-found: error
