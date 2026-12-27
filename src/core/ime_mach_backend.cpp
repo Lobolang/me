@@ -278,8 +278,19 @@ bool MachMemoryBackend::IsChunkUntouchedZero(uintptr_t address, size_t len) cons
     if (mincore(reinterpret_cast<const void*>(alignedStart), alignedLen, vec) != 0) {
         return false;
     }
+    // On Darwin, untouched anonymous demand-zero pages may still have MINCORE_ANONYMOUS (0x80) set.
+    // A page can hold non-zero data only if it is in-core, modified, paged-out (compressed), or copied.
+    constexpr unsigned char kActiveMask =
+        static_cast<unsigned char>(MINCORE_INCORE | MINCORE_MODIFIED | MINCORE_MODIFIED_OTHER
+#ifdef MINCORE_PAGED_OUT
+                                   | MINCORE_PAGED_OUT
+#endif
+#ifdef MINCORE_COPIED
+                                   | MINCORE_COPIED
+#endif
+        );
     for (size_t i = 0; i < numPages; ++i) {
-        if (vec[i] != 0) {
+        if ((static_cast<unsigned char>(vec[i]) & kActiveMask) != 0) {
             return false;
         }
     }

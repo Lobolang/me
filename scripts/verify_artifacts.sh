@@ -20,7 +20,7 @@ echo "Linked libraries:"
 OTOOL_L="$(otool -L "${DYLIB}" | tail -n +2)"
 echo "${OTOOL_L}"
 # Ensure no accidental host macOS / homebrew library dependencies leaked in.
-if echo "${OTOOL_L}" | grep -E "(/opt/homebrew|/usr/local|/Library/)" >/dev/null; then
+if echo "${OTOOL_L}" | grep -E "(^|[[:space:]])(/opt/homebrew/|/usr/local/|/Library/)" >/dev/null; then
     echo "ERROR: Unexpected non-system dependency found in iMemEditor.dylib!"
     exit 1
 fi
