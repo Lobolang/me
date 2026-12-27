@@ -47,7 +47,7 @@ UIButton *IMEMakeButton(NSString *title, uint32_t bgHex, id target, SEL action) 
 @property (nonatomic, strong) UIView *searchTabView;
 @property (nonatomic, strong) UITextField *valueField;
 @property (nonatomic, strong) UISegmentedControl *typeControl;
-@property (nonatomic, strong) UIButton *newScanBtn;
+@property (nonatomic, strong) UIButton *firstScanBtn;
 @property (nonatomic, strong) UIButton *refineBtn;
 @property (nonatomic, strong) UIButton *resetBtn;
 @property (nonatomic, strong) UISwitch *heapOnlySwitch;
@@ -331,7 +331,7 @@ UIButton *IMEMakeButton(NSString *title, uint32_t bgHex, id target, SEL action) 
     UIButton *refineBtn = IMEMakeButton(@"二次筛选", 0x2563EB, self, @selector(onRefineScanTapped));
     UIButton *resetBtn = IMEMakeButton(@"重置", 0x475569, self, @selector(onResetScanTapped));
     refineBtn.enabled = NO;
-    self.newScanBtn = newBtn;
+    self.firstScanBtn = newBtn;
     self.refineBtn = refineBtn;
     self.resetBtn = resetBtn;
 
@@ -653,18 +653,18 @@ UIButton *IMEMakeButton(NSString *title, uint32_t bgHex, id target, SEL action) 
     opts.heapOnly = self.heapOnlySwitch.isOn;
     opts.aligned = true;
 
-    self.newScanBtn.enabled = NO;
+    self.firstScanBtn.enabled = NO;
     self.refineBtn.enabled = NO;
     self.progressBar.hidden = NO;
     self.progressBar.progress = 0.02f;
     self.statusLabel.textColor = IMEColorHex(0x38BDF8);
     self.statusLabel.text = isRefine ? @"正在二次筛选..." : @"正在全量扫描可写内存...";
 
-    __weak typeof(self) weakSelf = self;
+    __weak __typeof__(self) weakSelf = self;
     dispatch_async(self.scanQueue, ^{
         auto progressCb = [weakSelf](float pct, size_t count) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                __strong typeof(weakSelf) strongSelf = weakSelf;
+                __strong __typeof__(weakSelf) strongSelf = weakSelf;
                 if (!strongSelf) return;
                 strongSelf.progressBar.progress = pct;
                 strongSelf.statusLabel.text = [NSString stringWithFormat:@"扫描中 %.0f%% · 暂命中 %zu 条", pct * 100.0f, count];
@@ -676,9 +676,9 @@ UIButton *IMEMakeButton(NSString *title, uint32_t bgHex, id target, SEL action) 
                                    : self.engine->NewScan(query, opts, progressCb);
 
         dispatch_async(dispatch_get_main_queue(), ^{
-            __strong typeof(weakSelf) strongSelf = weakSelf;
+            __strong __typeof__(weakSelf) strongSelf = weakSelf;
             if (!strongSelf) return;
-            strongSelf.newScanBtn.enabled = YES;
+            strongSelf.firstScanBtn.enabled = YES;
             strongSelf.progressBar.hidden = YES;
 
             double scannedMB = static_cast<double>(stats.bytesScanned) / (1024.0 * 1024.0);
@@ -1062,9 +1062,9 @@ UIButton *IMEMakeButton(NSString *title, uint32_t bgHex, id target, SEL action) 
 
             IMEOverlayViewController *vc = [[IMEOverlayViewController alloc] init];
             vc.engine = self->_engine.get();
-            __weak typeof(self) weakSelf = self;
+            __weak __typeof__(self) weakSelf = self;
             vc.onPanelVisibilityChanged = ^(BOOL visible) {
-                __strong typeof(weakSelf) strongSelf = weakSelf;
+                __strong __typeof__(weakSelf) strongSelf = weakSelf;
                 if (!strongSelf) return;
                 if (visible) {
                     for (UIWindow *w in strongSelf.overlayWindow.windowScene.windows) {
