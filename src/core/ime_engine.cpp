@@ -76,6 +76,7 @@ ScanStats MemoryEngine::NewScan(const ScanValue& query, const ScanOptions& optio
 
     const size_t valSize = ValueSize(query.type);
     const size_t step = options.aligned ? valSize : 1;
+    const bool skipUntouchedZero = !query.MatchesZero();
 
     std::vector<MemoryRegion> regions = backend_->EnumerateWritableRegions(options.heapOnly, options.maxRegionBytes);
     size_t totalBytes = 0;
@@ -105,6 +106,10 @@ ScanStats MemoryEngine::NewScan(const ScanValue& query, const ScanOptions& optio
                 break;
             }
             const size_t chunkLen = std::min(kScratchBufferBytes, region.size - offset);
+            if (skipUntouchedZero && backend_->IsChunkUntouchedZero(region.start + offset, chunkLen)) {
+                offset += chunkLen;
+                continue;
+            }
             size_t actualRead = 0;
             if (backend_->ReadMemory(region.start + offset, scratchBuf_, chunkLen, &actualRead) && actualRead >= valSize) {
                 const uintptr_t baseAddr = region.start + offset;

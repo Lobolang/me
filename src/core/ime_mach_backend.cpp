@@ -13,6 +13,7 @@
 #include <mach/vm_region.h>
 #include <mach/vm_statistics.h>
 #include <pthread.h>
+#include <sys/mman.h>
 #include <unistd.h>
 #endif
 
@@ -239,9 +240,10 @@ std::vector<MemoryRegion> MachMemoryBackend::EnumerateWritableRegions(bool heapO
             const bool isExec = (info.protection & VM_PROT_EXECUTE) != 0;
             const bool validSize = (size > 0 && size <= maxRegionBytes);
             const bool notEmpty = (info.share_mode != SM_EMPTY);
+            const bool hasBackingPages = (info.pages_resident > 0 || info.pages_dirtied > 0 || info.pages_swapped_out > 0);
             const bool allowedTag = !IsSystemSkipTag(info.user_tag) && (!heapOnly || IsHeapLikeTag(info.user_tag));
 
-            if (isRW && !isExec && validSize && notEmpty && allowedTag) {
+            if (isRW && !isExec && validSize && notEmpty && hasBackingPages && allowedTag) {
                 const uintptr_t start = static_cast<uintptr_t>(address);
                 if (start <= UINTPTR_MAX - static_cast<size_t>(size)) {
                     SubtractExcludedRanges(start, start + static_cast<size_t>(size), info.user_tag, merged, regions);
@@ -259,6 +261,32 @@ std::vector<MemoryRegion> MachMemoryBackend::EnumerateWritableRegions(bool heapO
     (void)maxRegionBytes;
 #endif
     return regions;
+}
+
+bool MachMemoryBackend::IsChunkUntouchedZero(uintptr_t address, size_t len) const {
+    if (address == 0 || len == 0) return false;
+#if defined(__APPLE__)
+    const size_t page = static_cast<size_t>(vm_page_size > 0 ? vm_page_size : 4096);
+    const uintptr_t alignedStart = address & ~(page - 1);
+    const uintptr_t end = address + len;
+    if (end < address) return false;
+    const size_t alignedLen = ((end - alignedStart) + page - 1) & ~(page - 1);
+    const size_t numPages = alignedLen / page;
+    if (numPages == 0 || numPages > 512) return false;
+
+    char vec[512];
+    if (mincore(reinterpret_cast<const void*>(alignedStart), alignedLen, vec) != 0) {
+        return false;
+    }
+    for (size_t i = 0; i < numPages; ++i) {
+        if (vec[i] != 0) {
+            return false;
+        }
+    }
+    return true;
+#else
+    return false;
+#endif
 }
 
 bool MachMemoryBackend::ReadMemory(uintptr_t address, void* dst, size_t len, size_t* outRead) {

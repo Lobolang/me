@@ -122,6 +122,11 @@ struct ScanValue {
         }
     }
 
+    bool MatchesZero() const {
+        static const uint8_t kZero[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+        return MatchesBytes(kZero);
+    }
+
     bool MatchesBytes(const uint8_t* ptr) const {
         switch (type) {
             case ValueType::Int32: {
@@ -344,7 +349,7 @@ struct ScanOptions {
     bool aligned = true;
     bool heapOnly = false;
     size_t maxMatches = 1000000;
-    size_t maxRegionBytes = 256 * 1024 * 1024;  // Skip giant >256MB mapped files by default
+    size_t maxRegionBytes = 2ULL * 1024 * 1024 * 1024;  // Support 512MB Darwin MALLOC_NANO & large game heaps
 };
 
 struct ScanStats {

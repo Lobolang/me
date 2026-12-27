@@ -18,6 +18,7 @@ public:
 
     std::vector<MemoryRegion> EnumerateWritableRegions(bool heapOnly, size_t maxRegionBytes) override;
     bool ReadMemory(uintptr_t address, void* dst, size_t len, size_t* outRead = nullptr) override;
+    bool IsChunkUntouchedZero(uintptr_t address, size_t len) const override;
     bool WriteMemory(uintptr_t address, const void* src, size_t len) override;
 
     void AddExcludedRange(uintptr_t start, size_t size) override;
